@@ -1,7 +1,7 @@
 // Draws a schematic (see lib/schem.js) as SVG. Used read-only in lessons and as the canvas of the editor.
 // Props: schem, ro {partId: [lines]}, tags [{at, text}], sel (part id), selW (wire index), vb [x0,y0,x1,y1] in grid
 // units, grid (dots), ghost (schematic drawn translucent), quiet (hide net names).
-import { computed } from 'vue';
+import { computed, reactive } from 'vue';
 import { pins, bounds, onSeg, U, TWO } from '../lib/schem.js';
 import { fmt } from '../lib/util.js';
 
@@ -21,7 +21,11 @@ const tx = (x, y, s, cls = '', anchor = 'middle', rot = 0) =>
 
 // Symbol drawn along the +x axis from 0 to len; c is the centre. `ang` lets signs stay upright.
 function body(p, c, len, ang) {
-  const sg = (s, x) => tx(x, 5, s, 'sg', 'middle', -ang);
+  // The vertical symbol is the base. A horizontal part is that symbol rotated by 90 degrees, signs included,
+  // while vertical parts keep their signs upright.
+  const rad = (ang * Math.PI) / 180, horiz = Math.abs(Math.sin(rad)) <= 0.5;
+  const gr = horiz ? (Math.cos(rad) > 0 ? -90 - ang : 90 - ang) : -ang;
+  const sg = (s, x) => `<text x="${x}" y="5" class="sg" text-anchor="middle"${gr ? ` transform="rotate(${gr} ${x} 0)"` : ''}>${esc(s)}</text>`;
   const lead = (r) => `<path d="M0 0H${c - r}M${c + r} 0H${len}"/>`;
   const circle = `<circle class="fl" cx="${c}" cy="0" r="14"/>`;
   const diamond = `<path class="fl" d="M${c - 16} 0L${c} -16L${c + 16} 0L${c} 16Z"/>`;
@@ -46,14 +50,18 @@ function twoSvg(p, o) {
   const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, vert = Math.abs(Math.sin((ang * Math.PI) / 180)) > 0.5;
   const names = [p.id.replace(/^[A-Z]+_/, ''), valText(p)].filter(Boolean);
   const ro = (o.ro && o.ro[p.id]) || [];
-  let lab = '';
+  let lab = '', nm = '';
+  const [dx, dy] = (o.off && o.off[p.id]) || [0, 0], n = names.length, wd = Math.max(0, ...names.map((q) => q.length)) * 7.4 + 8;
   if (vert) {
-    names.forEach((s, i) => (lab += tx(cx + 22, cy - (names.length - 1) * 6.5 + i * 13 + 4, s, i ? 'val' : 'id', 'start')));
+    names.forEach((s, i) => (nm += tx(cx + 22, cy - (n - 1) * 6.5 + i * 13 + 4, s, i ? 'val' : 'id', 'start')));
+    nm = `<rect class="lh" x="${cx + 18}" y="${cy - (n - 1) * 6.5 - 9}" width="${wd}" height="${n * 13 + 2}"/>` + nm;
     ro.forEach((s, i) => (lab += tx(cx - 22, cy - (ro.length - 1) * 6.5 + i * 13 + 4, s, 'ro', 'end')));
   } else {
-    names.forEach((s, i) => (lab += tx(cx, cy - 22 - (names.length - 1 - i) * 13, s, i ? 'val' : 'id')));
+    names.forEach((s, i) => (nm += tx(cx, cy - 22 - (n - 1 - i) * 13, s, i ? 'val' : 'id')));
+    nm = `<rect class="lh" x="${cx - wd / 2}" y="${cy - 32 - (n - 1) * 13}" width="${wd}" height="${n * 13 + 2}"/>` + nm;
     ro.forEach((s, i) => (lab += tx(cx, cy + 32 + i * 13, s, 'ro')));
   }
+  if (n) lab = `<g class="lbl" data-lbl="${p.id}" transform="translate(${dx} ${dy})">${nm}</g>` + lab;
   return `<g class="part${o.sel === p.id ? ' sel' : ''}" data-p="${p.id}"><g transform="translate(${x1} ${y1}) rotate(${ang})">${body(p, len / 2, len, ang)}</g><line class="hit" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>${lab}</g>`;
 }
 
@@ -125,11 +133,23 @@ export default {
       const [x0, y0, x1, y1] = box.value;
       let g = '';
       if (props.grid) for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) g += `<circle class="gd" cx="${x * U}" cy="${y * U}" r="1.1"/>`;
-      const o = { ro: props.ro, sel: props.sel, selW: props.selW, tags: props.tags, quiet: props.quiet };
+      const o = { ro: props.ro, sel: props.sel, selW: props.selW, tags: props.tags, quiet: props.quiet, off };
       const gh = props.ghost ? `<g opacity="0.45" pointer-events="none">${draw(props.ghost, {})}</g>` : '';
       return g + draw(props.schem, o) + gh + (props.tags || []).map(tagSvg).join('');
     });
-    return { viewBox, style, inner };
+    // Element names can be dragged to a better spot; offsets (in drawing units) are kept per part id.
+    const off = reactive({});
+    const down = (e) => {
+      const g = e.target.closest && e.target.closest('[data-lbl]');
+      if (!g) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      const k = e.currentTarget.getScreenCTM()?.a || 1, id = g.dataset.lbl, o0 = off[id] || [0, 0], sx = e.clientX, sy = e.clientY;
+      const mv = (ev) => { off[id] = [o0[0] + (ev.clientX - sx) / k, o0[1] + (ev.clientY - sy) / k]; };
+      const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    };
+    const reset = (e) => { const g = e.target.closest && e.target.closest('[data-lbl]'); if (g) delete off[g.dataset.lbl]; };
+    return { viewBox, style, inner, down, reset };
   },
-  template: `<svg class="schem" dir="ltr" :viewBox="viewBox" :style="style" v-html="inner"></svg>`,
+  template: `<svg class="schem" dir="ltr" :viewBox="viewBox" :style="style" v-html="inner" @pointerdown.capture="down" @dblclick="reset"></svg>`,
 };

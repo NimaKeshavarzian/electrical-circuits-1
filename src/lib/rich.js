@@ -1,12 +1,10 @@
 // Rich text for lesson strings: paragraphs (blank line), "- " bullet lists, "1. " numbered lists,
-// **bold**, `code`, inline math $...$ and display math $$...$$ rendered with KaTeX (bundled `katex` package).
-import katex from 'katex';
-
+// **bold**, `code`, inline math $...$ and display math $$...$$ rendered with KaTeX (global `katex`).
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 export function math(tex, display = false) {
   try {
-    return katex.renderToString(tex, { throwOnError: false, displayMode: display, strict: false });
+    return window.katex.renderToString(tex, { throwOnError: false, displayMode: display, strict: false });
   } catch {
     return esc(tex);
   }

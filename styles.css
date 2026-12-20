@@ -212,3 +212,5 @@ pre { background: var(--surface2); border: 1px solid var(--line); border-radius:
 }
 .topbar { align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; }
+
+.schem .lbl { cursor: grab; } .schem .lbl:active { cursor: grabbing; } .schem .lh { fill: transparent; stroke: none; } .schem .lbl:hover text.id, .schem .lbl:hover text.val { fill: var(--accent); }
